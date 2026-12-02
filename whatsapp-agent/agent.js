@@ -188,12 +188,28 @@ Puedes preguntarme lo que quieras sobre el sistema, o escribe *menú* para ver l
 // ================================================
 function detectarComando(texto) {
   const t = texto.toLowerCase().trim()
-    .normalize('NFD').replace(/[̀-ͯ]/g,''); // quitar acentos para comparar
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quitar acentos
+    .replace(/[^a-z0-9ñ\s]/g, ' ')                     // quitar signos y emojis
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return null;
 
-  if (['hola','hi','inicio','menu','start','buenas','buenos dias','buenas tardes'].some(c => t === c || t.startsWith(c))) return 'menu';
-  if (['precio','precios','cuanto','cuanto cuesta','cuanto vale','costo','2'].some(c => t === c || t.includes(c))) return 'precio';
-  if (['demo','demostracion','ver sistema','como funciona','1'].some(c => t === c || t.includes(c))) return 'demo';
-  if (['contacto','asesor','humano','persona','vendedor','3'].some(c => t === c || t.includes(c))) return 'asesor';
+  // Opciones del menú: solo si el mensaje es exactamente el número
+  if (t === '1') return 'demo';
+  if (t === '2') return 'precio';
+  if (t === '3') return 'asesor';
+
+  // Coincidencia por palabra o frase completa (evita "hielo" → "hi", "personal" → "persona")
+  const frase = ` ${t} `;
+  const tiene = lista => lista.some(c => frase.includes(` ${c} `));
+
+  if (tiene(['precio','precios','costo','costos','cuanto cuesta','cuanto vale','cuanto sale','cotizacion'])) return 'precio';
+  if (tiene(['demo','demostracion','ver sistema','ver el sistema'])) return 'demo';
+  if (tiene(['asesor','humano','vendedor','contacto','hablar con alguien','hablar con una persona'])) return 'asesor';
+
+  // Saludo o menú solo si el mensaje es corto (si trae una pregunta, que responda Claude)
+  const saludos = ['hola','hi','inicio','menu','start','buenas','buenos dias','buenas tardes','buenas noches'];
+  if (t.split(' ').length <= 3 && tiene(saludos)) return 'menu';
+
   return null;
 }
 
