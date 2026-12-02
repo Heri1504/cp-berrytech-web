@@ -2,6 +2,8 @@
 <html lang="es-MX">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>CP BerryTech — Sistema de gestión para ranchos y huertas | Colima</title>
   <meta name="description" content="Controla asistencia, tareas, pagos e inventario de tu rancho sin internet. Sensores IoT incluidos. Instalación presencial en Colima y estados cercanos. Desde $35,682 MXN pago único." />
@@ -310,7 +312,7 @@
   <!-- LOGO INTRO -->
   <section id="logo-intro" class="logo-intro">
     <div class="container">
-      <img class="logo-intro-img" src="Logo_CP_BERRYTECH.png" alt="CP BerryTech — Tecnología al servicio del campo">
+      <img class="logo-intro-img" src="Logo_CP_BERRYTECH.webp" alt="CP BerryTech — Tecnología al servicio del campo">
     </div>
   </section>
 
@@ -652,21 +654,6 @@
   <!-- Widget de chat IA (se crea dinámicamente desde chat-widget.js) -->
   <script src="js/chat-widget.js" defer></script>
 
-  <script>
-    // Año dinámico en el footer
-    document.getElementById('year').textContent = new Date().getFullYear();
-
-    // Menú hamburguesa
-    const hamBtn = document.getElementById('hamBtn');
-    const mobMenu = document.getElementById('mobMenu');
-    hamBtn.addEventListener('click', () => mobMenu.classList.toggle('open'));
-    mobMenu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => mobMenu.classList.remove('open')));
-
-    // Animaciones fade-up al hacer scroll
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('v'); });
-    }, { threshold: 0.10 });
-    document.querySelectorAll('.fu').forEach(el => io.observe(el));
-  </script>
+  <script src="js/main.js" defer></script>
 </body>
 </html>

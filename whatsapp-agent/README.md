@@ -32,7 +32,8 @@ node agent.js
 4. En **WhatsApp → Configuración de API**:
    - Copiar el **Phone Number ID** → pegar en `.env` como `PHONE_NUMBER_ID`
    - Generar **Token de acceso temporal** → pegar como `WHATSAPP_TOKEN`
-5. Para token permanente: crear un **System User** en Business Manager
+5. En **Configuración de la app → Básica**, copiar la **Clave secreta de la app** → pegar como `APP_SECRET` (obligatorio: el agente rechaza cualquier petición no firmada por Meta)
+6. Para token permanente: crear un **System User** en Business Manager
 
 ---
 
@@ -120,4 +121,7 @@ El agente guarda los últimos 10 mensajes por número de teléfono en memoria RA
 
 - **Nunca** subas el archivo `.env` a Git (ya está en `.gitignore`)
 - El `WHATSAPP_TOKEN` temporal expira cada 24 hrs — usar System User para producción
-- Validar la firma de las peticiones de Meta en producción (ver documentación de Meta)
+- El agente valida la firma `X-Hub-Signature-256` de cada petición con `APP_SECRET`; sin él no arranca
+- `VERIFY_TOKEN` debe ser largo y aleatorio (no uses el del ejemplo)
+- Límite de 10 mensajes por número por minuto, mensajes de máx. 2000 caracteres y conversaciones que se olvidan tras 24 h
+- Los números de teléfono se enmascaran en los logs y no se registra el contenido de los mensajes

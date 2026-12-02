@@ -14,9 +14,17 @@ require('dotenv').config();
 const express   = require('express');
 const Anthropic  = require('@anthropic-ai/sdk');
 const axios      = require('axios');
+const crypto     = require('crypto');
 
 const app       = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Guardamos el cuerpo crudo para verificar la firma de Meta (X-Hub-Signature-256)
+app.use(express.json({
+  limit: '100kb',
+  verify: (req, _res, buf) => { req.rawBody = buf; }
+}));
 
 // ================================================
 // CONFIGURACIÓN
@@ -25,13 +33,66 @@ const PORT             = process.env.PORT || 3000;
 const VERIFY_TOKEN     = process.env.VERIFY_TOKEN;
 const WHATSAPP_TOKEN   = process.env.WHATSAPP_TOKEN;
 const PHONE_NUMBER_ID  = process.env.PHONE_NUMBER_ID;
+const APP_SECRET       = process.env.APP_SECRET;  // App Secret de Meta (firma de webhooks)
 const ADMIN_PHONE      = process.env.ADMIN_PHONE; // Número del administrador para alertas
-const MAX_HISTORIAL    = 10; // Últimos mensajes por número
+const CLAUDE_MODEL     = process.env.CLAUDE_MODEL || 'claude-sonnet-4-20250514';
+const MAX_HISTORIAL    = 10;      // Últimos mensajes por número
+const MAX_CHARS        = 2000;    // Largo máximo de un mensaje entrante
+const MAX_CONTACTOS    = 2000;    // Números guardados en memoria como máximo
+const TTL_MS           = 24 * 60 * 60 * 1000; // Olvidar conversaciones tras 24 h
+const RATE_MAX         = 10;      // Mensajes por número por minuto
+
+if (!VERIFY_TOKEN || !APP_SECRET) {
+  console.error('❌ Faltan VERIFY_TOKEN o APP_SECRET en .env — el webhook no es seguro sin ellos.');
+  process.exit(1);
+}
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // Memoria por número de teléfono: Map<numero, Array<{role, content}>>
-const memoria = new Map();
+const memoria    = new Map();
+const ultimoUso  = new Map(); // numero → timestamp
+const procesados = new Map(); // message.id → timestamp (Meta reintenta envíos)
+const ritmo      = new Map(); // numero → [timestamps]
+
+function limpiarMemoria() {
+  const ahora = Date.now();
+  for (const [num, t] of ultimoUso) {
+    if (ahora - t > TTL_MS) { ultimoUso.delete(num); memoria.delete(num); ritmo.delete(num); }
+  }
+  for (const [id, t] of procesados) if (ahora - t > TTL_MS) procesados.delete(id);
+  // Si aun así hay demasiados, borrar los más antiguos
+  while (memoria.size > MAX_CONTACTOS) {
+    const masViejo = ultimoUso.keys().next().value;
+    ultimoUso.delete(masViejo); memoria.delete(masViejo); ritmo.delete(masViejo);
+  }
+}
+setInterval(limpiarMemoria, 10 * 60 * 1000).unref();
+
+function excedeRitmo(numero) {
+  const ahora = Date.now();
+  const lista = (ritmo.get(numero) || []).filter(t => ahora - t < 60_000);
+  lista.push(ahora);
+  ritmo.set(numero, lista);
+  return lista.length > RATE_MAX;
+}
+
+function igualSeguro(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+// Verifica que la petición realmente viene de Meta
+function firmaValida(req) {
+  const firma = req.get('X-Hub-Signature-256') || '';
+  if (!firma.startsWith('sha256=') || !req.rawBody) return false;
+  const esperada = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(req.rawBody).digest('hex');
+  return igualSeguro(firma, esperada);
+}
+
+// Ocultar parte del número en los logs (privacidad)
+const enmascarar = n => String(n).replace(/\d(?=\d{4})/g, '*');
 
 // ================================================
 // SYSTEM PROMPT DEL AGENTE
@@ -127,12 +188,28 @@ Puedes preguntarme lo que quieras sobre el sistema, o escribe *menú* para ver l
 // ================================================
 function detectarComando(texto) {
   const t = texto.toLowerCase().trim()
-    .normalize('NFD').replace(/[̀-ͯ]/g,''); // quitar acentos para comparar
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quitar acentos
+    .replace(/[^a-z0-9ñ\s]/g, ' ')                     // quitar signos y emojis
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return null;
 
-  if (['hola','hi','inicio','menu','start','buenas','buenos dias','buenas tardes'].some(c => t === c || t.startsWith(c))) return 'menu';
-  if (['precio','precios','cuanto','cuanto cuesta','cuanto vale','costo','2'].some(c => t === c || t.includes(c))) return 'precio';
-  if (['demo','demostracion','ver sistema','como funciona','1'].some(c => t === c || t.includes(c))) return 'demo';
-  if (['contacto','asesor','humano','persona','vendedor','3'].some(c => t === c || t.includes(c))) return 'asesor';
+  // Opciones del menú: solo si el mensaje es exactamente el número
+  if (t === '1') return 'demo';
+  if (t === '2') return 'precio';
+  if (t === '3') return 'asesor';
+
+  // Coincidencia por palabra o frase completa (evita "hielo" → "hi", "personal" → "persona")
+  const frase = ` ${t} `;
+  const tiene = lista => lista.some(c => frase.includes(` ${c} `));
+
+  if (tiene(['precio','precios','costo','costos','cuanto cuesta','cuanto vale','cuanto sale','cotizacion'])) return 'precio';
+  if (tiene(['demo','demostracion','ver sistema','ver el sistema'])) return 'demo';
+  if (tiene(['asesor','humano','vendedor','contacto','hablar con alguien','hablar con una persona'])) return 'asesor';
+
+  // Saludo o menú solo si el mensaje es corto (si trae una pregunta, que responda Claude)
+  const saludos = ['hola','hi','inicio','menu','start','buenas','buenos dias','buenas tardes','buenas noches'];
+  if (t.split(' ').length <= 3 && tiene(saludos)) return 'menu';
+
   return null;
 }
 
@@ -143,6 +220,7 @@ async function obtenerRespuestaClaude(numero, textoUsuario) {
   // Obtener o crear historial del número
   if (!memoria.has(numero)) memoria.set(numero, []);
   const hist = memoria.get(numero);
+  ultimoUso.delete(numero); ultimoUso.set(numero, Date.now()); // mover al final (más reciente)
 
   hist.push({ role: 'user', content: textoUsuario });
 
@@ -152,7 +230,7 @@ async function obtenerRespuestaClaude(numero, textoUsuario) {
   }
 
   const respuesta = await anthropic.messages.create({
-    model: 'claude-sonnet-4-20250514',
+    model: CLAUDE_MODEL,
     max_tokens: 600,
     system: SYSTEM_PROMPT,
     messages: hist
@@ -186,14 +264,14 @@ async function enviarWhatsApp(numero, texto) {
       }
     );
   } catch (err) {
-    console.error(`Error enviando a ${numero}:`, err.response?.data || err.message);
+    console.error(`Error enviando a ${enmascarar(numero)}:`, err.response?.status || err.message);
   }
 }
 
 // Notificar al admin cuando alguien pide asesor
 async function notificarAdmin(numeroDe, mensaje) {
   if (!ADMIN_PHONE) return;
-  const aviso = `🔔 *Nuevo lead CP BerryTech*\n\nNúmero: +${numeroDe}\nMensaje: "${mensaje}"\n\nResponde directo para conectar con el cliente.`;
+  const aviso = `🔔 *Nuevo lead CP BerryTech*\n\nNúmero: +${numeroDe}\nMensaje: "${String(mensaje).slice(0, 500)}"\n\nResponde directo para conectar con el cliente.`;
   await enviarWhatsApp(ADMIN_PHONE, aviso);
 }
 
@@ -205,9 +283,9 @@ app.get('/webhook', (req, res) => {
   const token     = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+  if (mode === 'subscribe' && igualSeguro(token, VERIFY_TOKEN)) {
     console.log('✅ Webhook verificado por Meta');
-    res.status(200).send(challenge);
+    res.status(200).type('text/plain').send(String(challenge || ''));
   } else {
     console.warn('⚠️ Token de verificación incorrecto');
     res.sendStatus(403);
@@ -218,6 +296,12 @@ app.get('/webhook', (req, res) => {
 // WEBHOOK — Recibir mensajes (POST)
 // ================================================
 app.post('/webhook', async (req, res) => {
+  // Rechazar cualquier petición que no esté firmada por Meta
+  if (!firmaValida(req)) {
+    console.warn('⚠️ Firma de webhook inválida — petición rechazada');
+    return res.sendStatus(401);
+  }
+
   // Responder 200 inmediatamente a Meta (requerido)
   res.sendStatus(200);
 
@@ -233,10 +317,23 @@ app.post('/webhook', async (req, res) => {
     const message = value?.messages?.[0];
     if (!message || message.type !== 'text') return;
 
-    const numeroDe   = message.from;
-    const textoCrudo = message.text.body.trim();
+    // Ignorar reintentos de Meta del mismo mensaje
+    if (message.id) {
+      if (procesados.has(message.id)) return;
+      procesados.set(message.id, Date.now());
+    }
 
-    console.log(`📩 [${numeroDe}]: ${textoCrudo}`);
+    const numeroDe   = String(message.from || '');
+    if (!/^\d{8,15}$/.test(numeroDe)) return;
+    const textoCrudo = String(message.text?.body || '').trim().slice(0, MAX_CHARS);
+    if (!textoCrudo) return;
+
+    if (excedeRitmo(numeroDe)) {
+      console.warn(`⏱️ Límite de mensajes excedido por ${enmascarar(numeroDe)}`);
+      return;
+    }
+
+    console.log(`📩 Mensaje de ${enmascarar(numeroDe)} (${textoCrudo.length} caracteres)`);
 
     // Primer mensaje: bienvenida
     const esNuevo = !memoria.has(numeroDe);
@@ -271,7 +368,7 @@ app.post('/webhook', async (req, res) => {
     }
 
     await enviarWhatsApp(numeroDe, respuesta);
-    console.log(`📤 [${numeroDe}]: respuesta enviada`);
+    console.log(`📤 Respuesta enviada a ${enmascarar(numeroDe)}`);
 
   } catch (err) {
     console.error('❌ Error procesando mensaje:', err.message);
@@ -282,11 +379,7 @@ app.post('/webhook', async (req, res) => {
 // RUTA DE SALUD (health check)
 // ================================================
 app.get('/', (req, res) => {
-  res.json({
-    status: 'ok',
-    app: 'CP BerryTech WhatsApp Agent',
-    uptime: Math.floor(process.uptime()) + 's'
-  });
+  res.json({ status: 'ok' });
 });
 
 // ================================================

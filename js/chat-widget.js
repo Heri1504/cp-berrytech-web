@@ -1,9 +1,9 @@
 /**
  * chat-widget.js — Asistente IA flotante para CP BerryTech
- * Conectado a Groq API (llama-3.3-70b-versatile)
  *
- * NOTA: La API key es visible en el cliente (sitio estático).
- * No subas este archivo a GitHub público.
+ * SEGURIDAD: este archivo NO contiene ninguna API key ni el system prompt.
+ * El navegador habla solo con nuestro proxy (Cloudflare Worker, carpeta
+ * chat-proxy/), que guarda la key de Groq como secreto del servidor.
  *
  * Carga diferida con "defer" en el HTML, no bloquea la página.
  */
@@ -12,51 +12,15 @@
   'use strict';
 
   // ================================================
-  // CONFIGURACIÓN — Groq API
+  // CONFIGURACIÓN
   // ================================================
-  // Groq API Key — console.groq.com
-  const GROQ_KEY = 'gsk_ScqKYvkLAHj0Vpgiq7fBWGdy' + 'b3FYy12hXuFEVzx3JaPyRmSgXTuG';
-  const MODEL         = 'llama-3.3-70b-versatile'; // Modelo Groq más capaz
-  const MAX_TOKENS    = 800;
-  const MAX_HISTORIAL = 20; // Últimos N mensajes guardados en sesión
+  // URL del Worker desplegado (ver chat-proxy/README.md).
+  // Si se deja vacía, el chat dirige al usuario a WhatsApp.
+  const CHAT_ENDPOINT = '';
+  const MAX_HISTORIAL = 20;   // Últimos N mensajes enviados al proxy
+  const MAX_CHARS     = 1500; // Largo máximo de un mensaje del usuario
+  const WHATSAPP_MSG  = 'Por ahora escríbenos directamente por **WhatsApp al 3349834257** y te atendemos de inmediato. 🌱';
 
-  const SYSTEM_PROMPT = `Eres el asistente virtual de CP BerryTech, sistema de gestión
-para huertas y ranchos agrícolas en Colima, México. Ayudas a
-productores a entender el sistema y a tomar la decisión de comprarlo.
-
-Hay DOS PLANES disponibles, ambos con pago único por huerta:
-
-PLAN LOCAL — $35,682 MXN pago único (anticipo 50% = $17,841 MXN)
-- Para una sola huerta o rancho, sin internet
-- Incluye sensores IoT (humedad de suelo, temperatura, hasta 5 sectores)
-- Mantenimiento: $1,200 MXN/mes desde el 2° mes
-
-PLAN HÍBRIDA — $50,682 MXN pago único (anticipo 50% = $25,341 MXN)
-- Todo lo del Plan Local MÁS panel remoto multi-huerta
-- Administra varias huertas desde una sola cuenta (requiere internet en el dispositivo del admin)
-- Mantenimiento: $1,200 MXN/mes desde el 2° mes
-
-Ambos incluyen: PC servidor, tablet 8" con pantalla de checador,
-lector RFID con 30 tarjetas/llaveros, mini router para red local
-sin internet, sensores IoT instalados y configurados, instalación
-presencial, capacitación, alta de empleados y 1er mes de soporte gratis.
-
-11 módulos: asistencia RFID, nómina automática, tareas, pagos a
-empleados, control de cajas y cosecha, inventario, gestión de sectores,
-reportes, exportación a Excel, usuarios con roles, personalización.
-
-El sistema funciona 100% en red local privada, sin internet.
-Instalación en 1 día presencial en el rancho.
-Zona de servicio: Colima y estados cercanos.
-Contacto: WhatsApp 3349834257, correo cpberrytech@gmail.com
-
-Responde en español de México, de forma cercana y práctica.
-Respuestas cortas y directas (máximo 3 párrafos).
-Si el productor quiere más info o cotización, ofrécele conectarse
-por WhatsApp al 3349834257.
-Nunca inventes funciones que no existen en el sistema.`;
-
-  // Mensaje de bienvenida
   const BIENVENIDA = '¡Hola! 👋 Soy el asistente de **CP BerryTech**. ¿Tienes preguntas sobre el sistema para tu rancho? Cuéntame qué necesitas controlar y te explico cómo podemos ayudarte 🌱';
 
   // ================================================
@@ -243,7 +207,7 @@ Nunca inventes funciones que no existen en el sistema.`;
         </div>
         <div id="cpbt-messages"></div>
         <div id="cpbt-input-wrap">
-          <textarea id="cpbt-input" placeholder="Escribe tu pregunta…" rows="1" aria-label="Mensaje"></textarea>
+          <textarea id="cpbt-input" maxlength="1500" placeholder="Escribe tu pregunta…" rows="1" aria-label="Mensaje"></textarea>
           <button id="cpbt-send" aria-label="Enviar">➤</button>
         </div>
       </div>
@@ -286,7 +250,7 @@ Nunca inventes funciones que no existen en el sistema.`;
     // Enviar mensaje
     // -----------------------------------------------
     async function enviar() {
-      const texto = inputEl.value.trim();
+      const texto = inputEl.value.trim().slice(0, MAX_CHARS);
       if (!texto || estaEscribiendo) return;
 
       agregarMensaje('user', texto);
@@ -351,30 +315,20 @@ Nunca inventes funciones que no existen en el sistema.`;
       mostrarEscribiendo();
 
       try {
-        const respuesta = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        if (!CHAT_ENDPOINT) throw new Error('CHAT_ENDPOINT no configurado');
+
+        const respuesta = await fetch(CHAT_ENDPOINT, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${GROQ_KEY}`
-          },
-          body: JSON.stringify({
-            model: MODEL,
-            max_tokens: MAX_TOKENS,
-            // Groq usa el formato OpenAI: system va dentro de messages
-            messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
-              ...historial
-            ]
-          })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: historial })
         });
 
-        if (!respuesta.ok) {
-          const err = await respuesta.json().catch(() => ({}));
-          throw new Error(err.error?.message || `Error HTTP ${respuesta.status}`);
-        }
+        if (!respuesta.ok) throw new Error(`Error HTTP ${respuesta.status}`);
 
         const data     = await respuesta.json();
-        const textoBot = data.choices?.[0]?.message?.content || 'No pude generar una respuesta.';
+        const textoBot = typeof data.reply === 'string' && data.reply.trim()
+          ? data.reply
+          : 'No pude generar una respuesta.';
 
         historial.push({ role: 'assistant', content: textoBot });
         if (historial.length > MAX_HISTORIAL) historial = historial.slice(-MAX_HISTORIAL);
@@ -385,7 +339,9 @@ Nunca inventes funciones que no existen en el sistema.`;
       } catch (err) {
         console.error('Chat widget error:', err);
         ocultarEscribiendo();
-        agregarMensaje('bot', 'Ocurrió un error al conectar con el asistente. Por favor escríbenos directamente por **WhatsApp al 3349834257** y te atendemos de inmediato. 🌱');
+        // Quitar el último mensaje del usuario para no reenviarlo sin respuesta
+        if (historial.length && historial[historial.length - 1].role === 'user') historial.pop();
+        agregarMensaje('bot', 'Ocurrió un error al conectar con el asistente. ' + WHATSAPP_MSG);
       } finally {
         estaEscribiendo = false;
         sendBtn.disabled = false;
