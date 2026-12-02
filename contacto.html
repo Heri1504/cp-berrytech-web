@@ -2,6 +2,8 @@
 <html lang="es-MX">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Contacto | CP BerryTech</title>
   <meta name="description" content="Pide información sobre CP BerryTech y descubre cómo puede ayudar a tu huerta con una solución clara, profesional y fácil de adoptar." />
@@ -245,7 +247,7 @@
           <h2>Envíanos un mensaje</h2>
           <p class="sub">Rellena el formulario y te contactamos a la brevedad. Sin compromisos.</p>
 
-          <form class="form" id="contactForm" onsubmit="return sendEmail(event)" novalidate>
+          <form class="form" id="contactForm" novalidate>
             <div class="form-row">
               <div class="field">
                 <label for="name">Nombre<span class="req">*</span></label>
@@ -359,36 +361,7 @@
     </div>
   </footer>
 
-  <script>
-    document.getElementById('year').textContent = new Date().getFullYear();
-
-    const hamBtn = document.getElementById('hamBtn');
-    const mobMenu = document.getElementById('mobMenu');
-    hamBtn.addEventListener('click', () => mobMenu.classList.toggle('open'));
-    mobMenu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => mobMenu.classList.remove('open')));
-
-    function sendEmail(e) {
-      e.preventDefault();
-      const name     = document.getElementById('name').value.trim();
-      const ranch    = document.getElementById('ranch').value.trim();
-      const location = document.getElementById('location').value.trim();
-      const phone    = document.getElementById('phone').value.trim();
-      const email    = document.getElementById('email').value.trim();
-      const interest = document.getElementById('interest').value;
-      const msg      = document.getElementById('msg').value.trim();
-      if (!name || !email || !msg) return;
-      const subject = encodeURIComponent('Solicitud de información — CP BerryTech');
-      const body = encodeURIComponent(
-        `Nombre: ${name}\nRancho/Huerta: ${ranch}\nUbicación: ${location}\nTeléfono: ${phone}\nCorreo: ${email}\nInterés: ${interest}\n\nMensaje:\n${msg}`
-      );
-      window.location.href = `mailto:cpberrytech@gmail.com?subject=${subject}&body=${body}`;
-      return false;
-    }
-
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('v'); });
-    }, { threshold: 0.10 });
-    document.querySelectorAll('.fu').forEach(el => io.observe(el));
-  </script>
+  <script src="js/main.js" defer></script>
+  <script src="js/contacto.js" defer></script>
 </body>
 </html>

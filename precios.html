@@ -2,6 +2,8 @@
 <html lang="es-MX">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Precio del sistema | CP BerryTech — Desde $35,682 MXN</title>
   <meta name="description" content="CP BerryTech: dos planes desde $35,682 MXN pago único. Incluye hardware, sensores IoT, 11 módulos del sistema, instalación presencial, capacitación y soporte. Sin internet requerido." />
@@ -562,16 +564,6 @@
   <!-- Widget de chat IA -->
   <script src="js/chat-widget.js" defer></script>
 
-  <script>
-    document.getElementById('year').textContent = new Date().getFullYear();
-    const hamBtn = document.getElementById('hamBtn');
-    const mobMenu = document.getElementById('mobMenu');
-    hamBtn.addEventListener('click', () => mobMenu.classList.toggle('open'));
-    mobMenu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => mobMenu.classList.remove('open')));
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('v'); });
-    }, { threshold: 0.10 });
-    document.querySelectorAll('.fu').forEach(el => io.observe(el));
-  </script>
+  <script src="js/main.js" defer></script>
 </body>
 </html>

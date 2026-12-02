@@ -1,0 +1,6 @@
+name = "cpberrytech-chat"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+# La API key NO va aquí. Se guarda como secreto con:
+#   npx wrangler secret put GROQ_API_KEY
